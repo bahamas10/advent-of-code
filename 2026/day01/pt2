@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+
+. ../../lib/vardump.bash
+
+map=()
+
+while read -r id; do
+	((map[id]++))
+done
+
+vardump map
+
+rev=()
+for id in "${!map[@]}"; do
+	count=${map[id]}
+	rev[count]="${rev[count]} $id"
+done
+rev=( "${rev[@]}" )
+
+
+vardump rev
+
+nums=()
+for ((i = 0; i < ${#rev[@]}; i++)); do
+	read -ra found <<< "${rev[i]}"
+
+	for num in "${found[@]}"; do
+		nums+=("$num")
+		if (( ${#nums[@]} == 3)); then
+			break 2
+		fi
+	done
+done
+
+declare -p nums
+
+num1=${nums[0]}
+num2=${nums[1]}
+num3=${nums[2]}
+
+product=$(( num1 * num2 * num3 ))
+
+vardump product
