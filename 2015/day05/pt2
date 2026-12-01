@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+
+. ../../lib/vardump
+
+# Now, a nice string is one with all of the following properties:
+#
+# It contains a pair of any two letters that appears at least twice in the
+# string without overlapping, like xyxy (xy) or aabcdefgaa (aa), but not like
+# aaa (aa, but it overlaps).
+#
+# It contains at least one letter which repeats with exactly one letter between
+# them, like xyx, abcdefeghi (efe), or even aaa.
+is-nice() {
+	local s=$1
+
+	# it contains any 2 letter patterns
+	local i found=
+	for ((i = 0; i < ${#s} - 2; i++)); do
+		local needle=${s:i:2}
+		local haystack=${s:i+2}
+
+		echo "looking for $needle in $haystack"
+
+		if [[ $haystack == *$needle* ]]; then
+			found=1
+			break
+		fi
+	done
+	if [[ -z $found ]]; then
+		echo does not have pair twice >&2
+		return 1
+	fi
+
+	# it has one letter repeated around a random pivot
+	local i found=
+	for ((i = 0; i < ${#s} - 2; i++)); do
+		local c1=${s:i:1}
+		local c2=${s:i+2:1}
+
+		if [[ $c1 == $c2 ]]; then
+			found=1
+			break
+		fi
+	done
+	if [[ -z $found ]]; then
+		echo does not have pivot char >&2
+		return 1
+	fi
+
+	return 0
+}
+
+total=0
+while read -r string; do
+	echo "checking $string"
+	if is-nice "$string"; then
+		((total++))
+	fi
+done
+echo "found $total nice strings"

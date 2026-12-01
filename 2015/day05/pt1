@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+
+. ../../lib/vardump
+
+# A nice string is one with all of the following properties:
+#
+# It contains at least three vowels (aeiou only), like aei, xazegov, or
+# aeiouaeiouaeiou.
+#
+# It contains at least one letter that appears twice in a row, like xx, abcdde
+# (dd), or aabbccdd (aa, bb, cc, or dd).
+#
+# It does not contain the strings ab, cd, pq, or xy, even if they are part of
+# one of the other requirements.
+is-nice() {
+	local s=$1
+
+	declare -A chars=()
+
+	# 1. check for at least 3 vowels
+	# get a frequency count of all characters seen
+	local i
+	for ((i = 0; i < ${#s}; i++)); do
+		local c=${s:i:1}
+		((chars[$c]++))
+	done
+	local vowels=0
+	local vowel
+	for vowel in a e i o u; do
+		if [[ -n ${chars[$vowel]} ]]; then
+			((vowels += ${chars[$vowel]}))
+		fi
+	done
+	if ((vowels < 3)); then
+		echo not enough vowels >&2
+		return 1
+	fi
+
+	# 2. one letter showing up twice in a row
+	local p= found=
+	for ((i = 0; i < ${#s}; i++)); do
+		local c=${s:i:1}
+
+		if [[ -n $p && $p == $c ]]; then
+			found=1
+			break
+		fi
+
+		p=$c
+	done
+	if [[ -z $found ]]; then
+		echo no repeated characters >&2
+		return 1
+	fi
+
+	# 3. it does not contain ab, cd, pq, or xy
+	if [[ $s == *ab* || $s == *cd* || $s == *pq* || $s == *xy* ]]; then
+		echo bad small strings found >&2
+		return 1
+	fi
+
+	return 0
+}
+
+total=0
+while read -r string; do
+	echo "checking $string"
+	if is-nice "$string"; then
+		((total++))
+	fi
+done
+echo "found $total nice strings"
