@@ -1,0 +1,2 @@
+#!/usr/bin/env bash
+sort|uniq -c|sort -n|tail -3|awk '{ print $0=$2 }' #|paste -sd\* -|bc

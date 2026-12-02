@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+
+path=(r o y g b v)
+path_len=${#path[@]}
+ptr=0
+
+read -r s
+steps=( ${s//?/& } )
+
+# find the most optimal step
+while [[ -n ${steps[0]} ]]; do
+	on=${path[ptr % path_len]}
+
+	flag=false
+	for ((i = path_len; i >= 0; i--)); do
+		best_idx=$(( (ptr + i) % path_len ))
+		best_char=${path[best_idx]}
+
+		for ((j = 0; j < ${#steps[@]}; j++)); do
+			c=${steps[j]}
+
+			if [[ $c == "$best_char" ]]; then
+				# optimal step found
+				((ptr += i))
+				unset 'steps[j]'
+				steps=( "${steps[@]}" )
+				flag=true
+				printf '%c' "$best_char"
+				break 2
+			fi
+		done
+	done
+
+	if ! $flag; then
+		echo uh oh
+		exit 1
+	fi
+done
+echo
+
+echo "ptr = $ptr"
