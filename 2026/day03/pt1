@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+
+. ../../lib/vardump.bash
+
+display-grid() {
+	local x y c key
+	for ((y = 0; y < height; y++)); do
+		for ((x = 0; x < width; x++)); do
+			key="$x $y"
+			c=${grid[$key]}
+			echo -n "$c"
+		done
+		echo
+	done
+}
+
+# load the grid
+declare -A grid=()
+width=0
+height=0
+y=0
+while read -r line; do
+	width=${#line}
+	for ((x = 0; x < ${#line}; x++)); do
+		c=${line:x:1}
+		key="$x $y"
+		grid[$key]=$c
+	done
+	((y++))
+done
+height=$y
+
+display-grid
+
+squares=0
+
+# find the squares
+find-squares() {
+	local x=$1
+	local y=$2
+	echo "find-squares $x $y"
+
+	local nx=$((x + 1))
+	local ny=$((y + 1))
+	while true; do
+		# check all 3 directions to the right and down from the spot
+		local key1="$nx $y"
+		local key2="$x $ny"
+		local key3="$nx $ny"
+
+		echo "key1=$key1 key2=$key2 key3=$key3"
+
+		local c1=${grid[$key1]}
+		local c2=${grid[$key2]}
+		local c3=${grid[$key3]}
+
+		[[ -n $c1 ]] || break
+		[[ -n $c2 ]] || break
+		[[ -n $c3 ]] || break
+
+		echo "c1=$c1 c2=$c2 c3=$c3"
+
+		if [[ $c1 == '#' && $c2 == '#' && $c3 == '#' ]]; then
+			((squares++))
+		fi
+
+		((nx++))
+		((ny++))
+	done
+}
+
+vardump grid
+
+for ((y = 0; y < height; y++)); do
+	for ((x = 0; x < width; x++)); do
+		key="$x $y"
+		c=${grid[$key]}
+
+		# only check spots with trees in them
+		[[ $c == '#' ]] || continue
+
+		# check all possible squares from this tree
+		find-squares "$x" "$y"
+	done
+done
+
+echo "found $squares squares"

@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+
+. ../../lib/vardump.bash
+
+display-grid() {
+	local x y c key
+	for ((y = 0; y < height; y++)); do
+		for ((x = 0; x < width; x++)); do
+			key="$x $y"
+			c=${grid[$key]}
+			echo -n "$c"
+		done
+		echo
+	done
+}
+
+# load the grid
+declare -A grid=()
+width=0
+height=0
+y=0
+while read -r line; do
+	width=${#line}
+	for ((x = 0; x < ${#line}; x++)); do
+		c=${line:x:1}
+		key="$x $y"
+		grid[$key]=$c
+	done
+	((y++))
+done
+height=$y
+
+display-grid
+
+squares=0
+
+# find the squares
+find-squares() {
+	local x=$1
+	local y=$2
+	#echo "find-squares $x $y"
+
+	# find every tree below us and to the right
+	# and then check if it forms a square
+
+	local key c
+	local x2 y2 y3 y4 x3 x4
+	for ((y2 = y; y2 < height; y2++)); do
+		for ((x2 = x + 1; x2 < width; x2++)); do
+			# skip ourselves
+			((x2 == x && y2 == y)) && continue
+
+			key="$x2 $y2"
+			c=${grid[$key]}
+			[[ $c == '#' ]] || continue
+
+			echo "found 1st tree: $x $y"
+			echo "  found 2nd tree at: $key"
+
+			# we found a second tree - mark the distance
+			dx=$((x2 - x))
+			dy=$((y2 - y))
+
+			# try to find a 3rd tree
+			y3=$((y2 + dx))
+			x3=$((x2 - dy))
+
+			key="$x3 $y3"
+			c=${grid[$key]}
+			[[ $c == '#' ]] || continue
+
+			echo "  found 3rd tree at: $key"
+
+			# we found a 3rd tree! finish the square
+			y4=$((y3 - dy))
+			x4=$((x3 - dx))
+
+			key="$x4 $y4"
+			c=${grid[$key]}
+			[[ $c == '#' ]] || continue
+
+			echo "  found 4th tree at: $key"
+
+			# omfg we finally found a square
+			((squares++))
+		done
+	done
+}
+
+for ((y = 0; y < height; y++)); do
+	for ((x = 0; x < width; x++)); do
+		key="$x $y"
+		c=${grid[$key]}
+
+		# only check spots with trees in them
+		[[ $c == '#' ]] || continue
+
+		# check all possible squares from this tree
+		find-squares "$x" "$y"
+	done
+done
+
+echo "found $squares squares"
