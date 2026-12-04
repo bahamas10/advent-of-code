@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+
+accum=0
+
+while read -r barcode; do
+	barcode_len=${#barcode}
+
+	echo "testing: $barcode"
+
+	for ((i = 0; i < barcode_len; i++)); do
+		nchars=$((i + 1))
+		nitems=$((barcode_len / nchars + 1))
+
+		echo "$nchars $nitems"
+
+		items=()
+		for ((j = 0; j < nitems; j++)); do
+			s=${barcode:j*nchars:nchars}
+			items+=("$s")
+		done
+		len=${#items[0]}
+
+		#declare -p items
+
+		for ((j = 0; j < len; j++)); do
+			char=
+			for item in "${items[@]}"; do
+				c=${item:j:1}
+				[[ -n $c ]] || continue
+				[[ $c == '?' ]] && continue
+				[[ -n $char ]] || char=$c
+				[[ $c == "$char" ]] || continue 3
+			done
+		done
+
+		((accum += len))
+		break
+	done
+done
+
+echo "total is $accum"

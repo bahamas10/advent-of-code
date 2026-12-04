@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+
+accum=0
+
+
+barcode_len=${#barcode}
+
+declare -A seen=()
+for ((i = 0; i < barcode_len; i++)); do
+	c=${barcode:i:1}
+	[[ $c == '?' ]] && continue
+	seen[$c]=1
+done
+
+chars=( "${!seen[@]}" )
+nchars=${#chars[@]}
+
+if ((nchars == 0)); then
+	((accum += 1))
+	continue
+elif ((nchars == 1)); then
+	((accum += 1))
+	continue
+fi
+
+echo "testing: $barcode"
+
+c=${barcode:0:1}
+if [[ $c == '?' ]]; then
+	totry=( "${chars[@]}" )
+else
+	totry=( "$c" )
+fi
+
+declare -p totry
+while ((${#totry[@]} > 0)); do
+	instructions=${totry[0]}
+	unset 'totry[0]'
+	totry=( "${totry[@]}" )
+
+	echo "totry len = ${#totry[@]}"
+
+	# test if new instruction string can be repeated to create the barcode
+	test_str=''
+	for ((i = 0; i < barcode_len; i++)); do
+		test_str+=$instructions
+	done
+	test_str=${test_str:0:barcode_len}
+
+	#echo "given instruction $instructions: $test_str"
+
+	if [[ $test_str == $barcode ]]; then
+		echo "match!"
+		# omfg we have a match!
+		break
+	fi
+
+	# not a match, we gotta try the next depth
+	ninstructions=${#instructions}
+	c=${barcode:ninstructions:1}
+
+	[[ -n $c ]] || exit 67
+
+	if [[ $c == '?' ]]; then
+		for char in "${chars[@]}"; do
+			totry+=("$instructions$char")
+		done
+	else
+		totry+=( "$instructions$c" )
+	fi
+done
+
+((accum += ${#instructions}))
+
+echo "total is $accum"
