@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+
+read line
+line=${line//[\[\]]}
+read -ra buttons <<< "$line"
+
+step() {
+	local out=$1
+	local instr=$2
+
+	local num old new
+
+	echo "step: $*"
+	echo -n "  "
+
+	local re='([0-9]+)->([0-9]+)'
+	if [[ $instr == '*'* ]]; then
+		num=${instr#'*'}
+
+		old=$out
+		new=$((out * num))
+		echo "mult: $old -> $new"
+	elif [[ $instr == '/'* ]]; then
+		num=${instr#/}
+		old=$out
+		new=$((out / num))
+		echo "div: $old -> $new"
+	elif [[ $instr =~ $re ]]; then
+		local a=${BASH_REMATCH[1]}
+		local b=${BASH_REMATCH[2]}
+		old=$out
+		new=${out//$a/$b}
+		echo "sub: $old -> $new"
+	elif [[ $instr == 'oct' ]]; then
+		old=$out
+		printf -v new '%o' "$old" || exit 1
+		echo "oct: $old -> $new"
+	elif [[ $instr == 'bksp' ]]; then
+		old=$out
+		new=${out%?}
+		[[ -n $new ]] || new=0
+		echo "bksp: $old -> $new"
+	elif [[ $instr == [0-9]* ]]; then
+		old=$out
+		if ((old == 0)); then
+			new=$instr
+		else
+			new=$old$instr
+		fi
+		echo "num: $old -> $new"
+	else
+		echo "uh oh: $instr didn't match" >&2
+		exit 1
+	fi
+
+	if (( ${#new} > 4 )); then
+		echo "safety feature tripped"
+		# safety feature for fancy microwaves
+		return # no-op
+	fi
+
+	out=$new
+	REPLY=$out
+}
+
+go() {
+	local init=$1
+
+	local button num
+	for button in "${buttons[@]}"; do
+		num=${| step "$init" "$button"; }
+
+		if [[ -n $num && -z ${seen[$num]} ]]; then
+			seen[$num]=1
+			totry+=("$num")
+		fi
+	done
+}
+
+declare -A seen=([0]=1)
+
+totry=(0)
+while (( ${#totry[@]} > 0 )); do
+	i=${totry[0]}
+	unset 'totry[0]'
+	totry=( "${totry[@]}" )
+	go "$i"
+done
+
+accum=0
+for num in "${!seen[@]}"; do
+	((accum += num))
+done
+echo "total = $accum"

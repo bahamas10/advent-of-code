@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+
+read line
+line=${line//[\[\]]}
+read -ra buttons <<< "$line"
+
+nbuttons=${#buttons[@]}
+
+declare -A all=()
+for ((i = 0; i < nbuttons; i++)); do
+	all["$i"]=1
+	for ((j = 0; j < nbuttons; j++)); do
+		all["$i $j"]=1
+		for ((k = 0; k < nbuttons; k++)); do
+			all["$i $j $k"]=1
+		done
+	done
+done
+
+simulate-it() {
+	local instr
+
+	local num old new
+	local out=0
+
+	echo "testing: $*"
+
+	local re='([0-9]+)->([0-9]+)'
+
+	for instr in "$@"; do
+		instr=${buttons[instr]}
+		echo -n "  $instr... "
+
+		if [[ $instr == '*'* ]]; then
+			num=${instr#'*'}
+
+			old=$out
+			new=$((out * num))
+			echo "mult: $old -> $new"
+		elif [[ $instr == '/'* ]]; then
+			num=${instr#/}
+			old=$out
+			new=$((out / num))
+			echo "div: $old -> $new"
+		elif [[ $instr =~ $re ]]; then
+			local a=${BASH_REMATCH[1]}
+			local b=${BASH_REMATCH[2]}
+			old=$out
+			new=${out//$a/$b}
+			echo "sub: $old -> $new"
+		elif [[ $instr == 'oct' ]]; then
+			old=$out
+			printf -v new '%o' "$old" || exit 1
+			echo "oct: $old -> $new"
+		elif [[ $instr == 'bksp' ]]; then
+			old=$out
+			new=${out%?}
+			[[ -n $new ]] || new=0
+			echo "bksp: $old -> $new"
+		elif [[ $instr == [0-9]* ]]; then
+			old=$out
+			if ((old == 0)); then
+				new=$instr
+			else
+				new=$old$instr
+			fi
+			echo "num: $old -> $new"
+		else
+			echo "uh oh: $instr didn't match" >&2
+			exit 1
+		fi
+		out=$new
+	done
+
+	echo "done: $out"
+
+	REPLY=$out
+}
+
+declare -A answers=()
+for things in "${!all[@]}"; do
+	read -ra instructions <<< "$things"
+	declare -p instructions
+	num=${| simulate-it "${instructions[@]}"; }
+	answers[$num]=1
+done
+
+accum=0
+for num in "${!answers[@]}"; do
+	((accum += num))
+done
+echo "total = $accum"
