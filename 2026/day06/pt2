@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+
+. ../../lib/vardump.bash
+
+display-grid() {
+	local x y c key nx ny
+	for ((y = height - 1; y >= 0; y--)); do
+		for ((x = 0; x < width; x++)); do
+			key="$x $y"
+			c=${newgrid[$key]}
+			printf '%-8s ' "$c"
+		done
+		printf ';\n'
+		for ((x = 0; x < width; x++)); do
+			nx=$((x + 20))
+			ny=$((y + 26))
+			printf '%-8s ' "$nx,$ny"
+		done
+		printf ';\n'
+		for ((x = 0; x < width; x++)); do
+			printf '%-8s' " "
+		done
+		printf ';\n'
+	done
+}
+
+# read the original grid which has arbitrary axis
+declare -A grid=()
+. <(./new-pt2)
+
+# handle our rotations here
+declare -A newgrid=()
+for key in "${!grid[@]}"; do
+	light=${grid[$key]}
+
+	read -r x y <<< "$key"
+	# swap x and y
+#	tmp=$nx
+#	nx=$ny
+#	ny=$tmp
+
+	tmp=$x
+	x=$y
+	y=$((41 - tmp - 1))
+
+	# do something else lmao
+	newgrid["$x $y"]=$light
+done
+
+# find lights 1 2 and 3
+for key in "${!newgrid[@]}"; do
+	light=${newgrid[$key]}
+
+	case "$light" in
+		1) one=$key;;
+		2) two=$key;;
+		3) three=$key;;
+		2026) final=$key;;
+	esac
+done
+
+echo "one=$one, two=$two, three=$three"
+echo "2026=$final"
+
+width=41
+height=41
+display-grid

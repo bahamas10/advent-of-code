@@ -1,0 +1,195 @@
+#!/usr/bin/env bash
+
+. ../../lib/vardump.bash
+
+sqrt() {
+	local num=$1
+
+	local t
+	for ((i = 1; i < 100; i++)); do
+		t=$((num / i))
+		if ((t == i)); then
+			REPLY=$t
+			return 0
+		fi
+	done
+
+	return 1
+}
+
+display-grid() {
+	local x y c key
+	for ((y = 0; y < height; y++)); do
+		for ((x = 0; x < width; x++)); do
+			key="$x $y"
+			c=${grid[$key]}
+			printf '%-5s ' "$c"
+		done
+		echo
+	done
+}
+
+declare -A connections=()
+
+while IFS=- read -r light foo; do
+	IFS=, read -ra lights <<< "$foo"
+
+	connections[$light]+=" ${lights[*]}"
+	for l in "${lights[@]}"; do
+		connections[$l]+=" $light"
+	done
+done
+
+echo "found ${#connections[@]} unique lights"
+
+s=${| sqrt "${#connections[@]}"; } || exit 1
+width=$s
+height=$s
+
+echo "grid is $width x $height"
+
+while ((width > 1)); do
+	declare -A grid=()
+
+	corners=()
+	edges=()
+	middle=()
+
+	declare -A is_corner=()
+	declare -A is_edge=()
+	declare -A is_middle=()
+
+	for light in "${!connections[@]}"; do
+		read -ra lights <<< "${connections[$light]}"
+		n=${#lights[@]}
+
+		case "$n" in
+			2) corners+=("$light"); is_corner[$light]=1;;
+			3) edges+=("$light"); is_edge[$light]=1;;
+			4) middle+=("$light"); is_middle[$light]=1;;
+			*)
+				echo "weird num connections: $n"
+				exit 1
+				;;
+		esac
+	done
+
+	declare -p corners
+
+	# start with a corner piece and place it at our origin
+	declare -A connected=()
+	piece=${corners[0]}
+	grid["0 0"]=$piece
+	prev=$piece
+
+	conn=${connections[$piece]}
+	read -ra conns <<< "$conn"
+	cur=${conns[0]}
+	#unset 'conns[0]'
+	connections[$piece]=${conns[*]}
+
+	connected[$piece]=1
+
+	echo "corner piece is $piece"
+
+	# walk to the right and place pieces
+	steps=()
+	x=0
+	for ((y = 1; y < height; y++)); do
+		echo "a $x $y"
+		steps+=("$x $y")
+	done
+	y=$((height - 1))
+	for ((x = 1; x < width; x++)); do
+		steps+=("$x $y")
+		echo "a $x $y"
+	done
+	x=$((width - 1))
+	for ((y = height - 2; y >= 0; y--)); do
+		steps+=("$x $y")
+		echo "a $x $y"
+	done
+	y=0
+	for ((x = width - 2; x >= 1; x--)); do
+		steps+=("$x $y")
+		echo "a $x $y"
+	done
+
+	vardump steps
+
+
+	for step in "${steps[@]}"; do
+		echo "doing step $step"
+		read -r x y <<< "$step"
+
+		next=
+
+		conn=${connections[$cur]}
+		read -ra conns <<< "$conn"
+		len=${#conns[@]}
+
+		declare -p conns
+
+		# remove ourselves and find the next edge
+		for ((i = 0; i < len; i++)); do
+			conn=${conns[i]}
+			echo "checking $cur connected to $conn"
+			if ((conn == prev)); then
+				echo "  removing ourselves ($conn)"
+				# remove ourselves
+				unset 'conns[i]'
+				continue
+			fi
+
+			if [[ -n ${is_edge[$conn]} || -n ${is_corner[$conn]} ]]; then
+				echo "  $conn is an edge or corner - breaking"
+				# grab this edge
+				next=${conns[i]}
+				unset 'conns[i]'
+				break
+			fi
+		done
+
+		[[ -n $next ]] || exit 1
+
+		connections[$cur]=${conns[*]}
+		connected[$cur]=1
+
+		key="$x $y"
+		grid[$key]=$cur
+
+		prev=$cur
+		cur=$next
+	done
+
+	# we have the perimiter done - remove it and try again
+
+	display-grid
+
+	# remove all of the connections that have already been laid down
+	for light in "${!connections[@]}"; do
+		if [[ -n ${connected[$light]} ]]; then
+			unset 'connections[$light]'
+			continue
+		fi
+
+		read -ra lights <<< "${connections[$light]}"
+		n=${#lights[@]}
+
+		for ((i = 0; i < n; i++)); do
+			l=${lights[i]}
+
+			if [[ -n ${connected[$l]} ]]; then
+				unset 'lights[i]'
+			fi
+		done
+
+		echo "trying to update $light to ${lights[*]}"
+		connections[$light]="${lights[*]}"
+	done
+
+	((width -= 2))
+	((height -= 2))
+done
+
+echo "we have ${!connections[*]}"
