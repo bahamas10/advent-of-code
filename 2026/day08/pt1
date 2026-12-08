@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+
+read -r _ seed
+read -r _ _ start
+read -r _ _ len
+
+echo $seed $start $len
+
+wantlen=$((start + len))
+
+step() {
+	local thing
+
+	thing=${s:i:i+1}
+
+	# reverse it and append it
+	local j thinglen
+	thinglen=${#thing}
+	for ((j = thinglen - 1; j >= 0; j--)); do
+		s+=${thing:j:1}
+	done
+
+	echo "s = $s"
+}
+
+s=$seed
+i=-1
+while (( ${#s} < wantlen )); do
+	((i++))
+	echo "step $i"
+	step
+	echo ==========
+done
+
+echo "${s:start-1:len}"

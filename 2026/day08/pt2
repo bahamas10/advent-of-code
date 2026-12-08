@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+
+read -r _ seed
+read -r _ _ start
+read -r _ _ len
+
+sqrt() {
+	local num=$1
+
+	local cached=${sqrt_cache[num]}
+	if [[ -n $cached ]]; then
+		REPLY=$cached
+		return 0
+	fi
+
+	local t i
+	for ((i = 1; i < 100000000; i++)); do
+		t=$((num / i))
+		echo "i=$i, t=$t, num=$num"
+		if ((t == i)); then
+			sqrt_cache[num]=$t
+			echo "sqrt of $num is $t"
+			REPLY=$t
+			return 0
+		fi
+	done
+
+	exit 1
+}
+
+
+size=${#seed}
+
+declare sqrt_cache=()
+
+sum-of-whole-numbers() {
+	local n=$1
+
+	REPLY=$(( (n * (n+1)) / 2 ))
+}
+
+inverse-sum-of-whole-numbers() {
+	local i=$1
+
+	if ((i == 0)); then
+		REPLY=0
+		return
+	fi
+
+	local s=${ bc <<< "sqrt(1 + 8 * $i)"; }
+	#local s=${| sqrt "$((1 + 8 * i))"; }
+	REPLY=$(( (s - 1) / 2 ))
+}
+
+get-char-at-pos() {
+	local pos=$1
+	local idx=$((pos - 1))
+
+	if ((pos == 0)); then
+		echo uh oh
+		exit 1
+	fi
+
+	echo "get-char-at-pos $pos (idx $idx)"
+
+	if ((idx < size)); then
+		printf '%c' "${seed:idx:1}" >&2
+		return
+	fi
+
+	local steps
+
+	#steps=${| how-many-steps "$pos"; }
+	steps=${| inverse-sum-of-whole-numbers "$((pos-size))"; }
+
+	echo "it'll take $steps steps to get to $pos in $seed"
+
+	local chunk_len=$((steps))
+
+	echo "the character you want is in a chunk that is $chunk_len long"
+
+	local afterlen=${| sum-of-whole-numbers "$steps"; }
+	((afterlen+=size))
+
+	local beforelen=$((afterlen - chunk_len))
+
+	echo "the string was $beforelen one step ago"
+
+	# get the index into the chunk that we are looking for
+	# maybe don't minus it here
+	local chunk_idx=$((chunk_len - (idx - beforelen) - 1))
+
+	echo "the index into the chunk you want is $chunk_idx"
+
+	# now we know where in the chunk the character is, find in the *old*
+	# string where that chunk/idx was added
+	local new_pos=$((chunk_idx + steps))
+	get-char-at-pos "$new_pos"
+}
+
+how-many-steps() {
+
+	echo "how-many-steps: $goal"
+
+	local cached=${goal_cache[goal]}
+	if [[ -n $cached ]]; then
+		REPLY=$cached
+		return
+	fi
+
+	while true; do
+		n=${| sum-of-whole-numbers "$i"; }
+		((n+=size))
+
+		((i % 2000 == 0)) && echo "$i: $n"
+
+		memOize[n]=$i
+
+		((n >= goal)) && break
+
+		((i++))
+	done
+	goal_cache[goal]=$i
+	REPLY=$i
+}
+
+#((start += 100000000000000))
+#((start += 100))
+#for ((i = start; i < start + len; i++)); do
+#	get-char-at-pos "$i"
+#done
+get-char-at-pos "$1"
+
+echo

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+
+s=$1
+
+for ((i = 2; i < ${#s} / 2; i++)); do
+	s1=${s:0:i}
+	s2=${s:i:i}
+
+	if [[ $s1 == "$s2" ]]; then
+		echo "yay $s1"
+	else
+		echo "nope $s1"
+	fi
+done

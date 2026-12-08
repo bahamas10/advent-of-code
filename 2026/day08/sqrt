@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+
+. ../../lib/vardump.bash
+
+sqrt() {
+	local num=$1
+
+	local t
+	for ((i = 1; i < 100000000; i++)); do
+		t=$((num / i))
+		if ((t == i)); then
+			REPLY=$t
+			return 0
+		fi
+	done
+
+	return 1
+}
+
+#n=${| sqrt "$@"; }
+#echo "$n"
