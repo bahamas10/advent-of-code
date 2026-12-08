@@ -1,0 +1,390 @@
+#!/usr/bin/env bash
+
+. ../../lib/vardump.bash
+
+is_at_re='^([A-Z]+) is at ([0-9]+),([0-9]+)$'
+is_from_re='^([A-Z]+) is ([+-][0-9]+),([+-][0-9]+) from ([A-Z]+)$'
+is_between_re='^([A-Z]+) is between ([A-Z]+) and ([A-Z]+)$'
+
+# these are our facts
+declare -A locations=()
+declare -A from=()
+declare -A between=()
+
+declare -A _total=()
+
+declare -A from_cache=()
+declare -A between_cache=()
+declare -A locations_cache=()
+declare -A offset_cache=()
+
+add-location() {
+	local name=$1
+	local x=$2
+	local y=$3
+
+	if ! [[ -n $name && -n $x && -n $y ]]; then
+		echo "add-location called without arguments"
+		exit 1
+	fi
+	if ((x < 0 || y < 0)); then
+		echo "add-location called with negative args: $name $x $y"
+		exit 1
+	fi
+	local have=${locations[$name]}
+
+	if [[ -n $have && "$x $y" != "$have" ]]; then
+		vardump -v locations
+		vardump -v from_cache
+		vardump -v between_cache
+		vardump -v offset_cache
+		echo "add-location: $name would be overridden"
+		echo "have: $have"
+		echo "got: $x $y"
+		exit 2
+	fi
+
+	locations[$name]="$x $y"
+	locations_cache["$x $y"]=$name
+}
+
+add-from() {
+	local name=$1
+	local -i dx=$2
+	local -i dy=$3
+	local _from=$4
+
+	local -i ndx=$((-dx))
+	local -i ndy=$((-dy))
+
+	echo "add-from: $name $dx $dy $_from"
+
+	from["$name $dx $dy $_from"]=1
+	from["$_from $ndx $ndy $name"]=1
+
+	from_cache["$dx $dy $_from"]=$name
+	from_cache["$ndx $ndy $name"]=$_from
+
+	# might be backwards
+	offset_cache["$name $_from"]="$ndx $ndy"
+	offset_cache["$_from $name"]="$dx $dy"
+}
+
+add-between() {
+	local name=$1
+	local p1=$2
+	local p2=$3
+
+	between["$name $p1 $p2"]=1
+	between["$name $p2 $p1"]=1
+
+	between_cache["$p1 $p2"]=$name
+	between_cache["$p2 $p1"]=$name
+}
+
+while read -r line; do
+	if [[ $line =~ $is_at_re ]]; then
+		name=${BASH_REMATCH[1]}
+		x=${BASH_REMATCH[2]}
+		y=${BASH_REMATCH[3]}
+
+		add-location "$name" "$x" "$y"
+
+		_total[$name]=1
+	elif [[ $line =~ $is_from_re ]]; then
+		name=${BASH_REMATCH[1]}
+		dx=${BASH_REMATCH[2]}
+		dy=${BASH_REMATCH[3]}
+		_from=${BASH_REMATCH[4]}
+
+		add-from "$name" "$dx" "$dy" "$_from"
+
+		_total[$name]=1
+		_total[$_from]=1
+	elif [[ $line =~ $is_between_re ]]; then
+		name=${BASH_REMATCH[1]}
+		p1=${BASH_REMATCH[2]}
+		p2=${BASH_REMATCH[3]}
+
+		add-between "$name" "$p1" "$p2"
+
+		_total[$name]=1
+		_total[$p1]=1
+		_total[$p2]=1
+	else
+		echo "bad line: $line"
+		exit 1
+	fi
+done
+
+total=${#_total[@]}
+echo "found $total nodes"
+
+vardump between
+vardump from
+
+calculate-froms() {
+	local name dx dy _from loc x y key
+
+	for key in "${!from[@]}"; do
+		read -r name dx dy _from <<< "$key"
+
+		# check if we have a known location for this
+		loc=${locations[$_from]}
+		[[ -n $loc ]] || continue
+
+		read -r x y <<< "$loc"
+		((x += dx))
+		((y += dy))
+
+		echo "  calculate-from: $name -> $x,$y"
+		add-location "$name" "$x" "$y"
+	done
+}
+
+calculate-betweens() {
+	local name dx dy _from loc x y
+	local p1 p2 key
+	local x3 y3
+
+	local loc{A..C} name{A..C}
+	for key in "${!between[@]}"; do
+		read -r name p1 p2 <<< "$key"
+
+		locA=${locations[$name]}
+		locB=${locations[$p1]}
+		locC=${locations[$p2]}
+
+		nameA=$name
+		nameB=$p1
+		nameC=$p2
+
+		if [[ -n $locA && -n $locB && -z $locC ]]; then
+			# A is between B and C
+			# we know: A and B, caluclate C
+			read -r x1 y1 <<< "$locA"
+			read -r x2 y2 <<< "$locB"
+
+			x3=$((x1 * 2 - x2))
+			y3=$((y1 * 2 - y2))
+
+			add-location "$nameC" "$x3" "$y3"
+		elif [[ -n $locA && -z $locB && -n $locC ]]; then
+			# A is between B and C
+			# we know: A and C, caluclate B
+			#
+			# A is 8
+			# B is 5
+			# C is 11
+			#
+			read -r x1 y1 <<< "$locA"
+			read -r x2 y2 <<< "$locC"
+
+			echo locA: "${locA@Q} $x1 $y1"
+			echo locC: "${locC@Q} $x2 $y2"
+
+			x3=$((x1 * 2 - x2))
+			y3=$((y1 * 2 - y2))
+
+			#echo "$name $p1 $p2"
+			#echo "  calculate-from (mid2): $name -> $x3,$y3"
+			add-location "$nameB" "$x3" "$y3"
+			#((x3 < 0 || y3 < 0)) && exit 5
+		elif [[ -z $locA && -n $locB && -n $locC ]]; then
+			# A is between B and C
+			# we know: B and C, caluclate A
+			read -r x1 y1 <<< "$locB"
+			read -r x2 y2 <<< "$locC"
+
+			# 5,5   9,9
+			#    7,7
+			((dx = x1 - x2))
+			((dy = y1 - y2))
+			dx=${dx#-}
+			dy=${dy#-}
+
+			((dx /= 2))
+			((dy /= 2))
+
+			if ((x1 > x2)); then
+				((x = x1 - dx))
+			else
+				((x = x2 - dx))
+			fi
+			if ((y1 > y2)); then
+				((y = y1 - dy))
+			else
+				((y = y2 - dy))
+			fi
+
+			echo "  calculate-between: $nameA -> $x,$y"
+			add-location "$nameA" "$x" "$y"
+		fi
+	done
+}
+
+calculate-aliases() {
+	echo 'calculate-aliases....'
+	local name dx dy _from loc x y
+	local p1 p2 key
+
+	local name1 x1 y1 name2 x2 y2
+
+	# loop absolute
+	for name1 in "${!locations[@]}"; do
+		read -r x1 y1 <<< "${locations[$name1]}"
+
+		key="$x1 $y1"
+		name2=${locations_cache[$key]}
+
+		if [[ -n $name2 && $name1 != "$name2" ]]; then
+			# these are the same location!
+			copy-between "$name1" "$name2"
+			copy-from "$name1" "$name2"
+		fi
+	done
+
+	# loop froms
+	local key name1 name2 dx1 dy1 _from1
+	for key in "${!from[@]}"; do
+		read -r name1 dx1 dy1 _from1 <<< "$key"
+
+		key="$dx1 $dy1 $_from1"
+		name2=${from_cache[$key]}
+
+		if [[ -n $name2 && $name1 != "$name2" ]]; then
+			# these are the same location!
+			copy-between "$name1" "$name2"
+			copy-locations "$name1" "$name2"
+		fi
+	done
+
+	# loop betweens
+	local key name1 name2 dx1 dy1 _from1 a1 a2 b1 b2
+	for key in "${!between[@]}"; do
+		read -r name1 a1 b1 <<< "$key"
+
+		key="$a1 $b1"
+		name2=${between_cache[$key]}
+
+		# these are the same location!
+		if [[ -n $name2 && $name1 != "$name2" ]]; then
+			copy-from "$name1" "$name2"
+			copy-locations "$name1" "$name2"
+		fi
+	done
+
+	# loop for matching offsets
+	local key name1 name2 dx1 dy1 _from1 a1 a2 b1 b2
+	for key in "${!between[@]}"; do
+		read -r nameA nameB nameC <<< "$key"
+
+		# A is between B and C
+		#  B ---- A ---- C
+
+		# if offset "A B" is known
+		cache=${offset_cache["$nameA $nameB"]}
+		if [[ -n $cache ]]; then
+			read -r dx dy <<< "$cache"
+			echo "1: according to cache: $nameA $nameB is $dx,$dy"
+			add-from "$nameC" "$dx" "$dy" "$nameA"
+			add-from "$nameC" "$((dx*2))" "$((dy*2))" "$nameB"
+		fi
+
+		# if offset "A C" is known
+		cache=${offset_cache["$nameA $nameC"]}
+		if [[ -n $cache ]]; then
+			read -r dx dy <<< "$cache"
+			echo "2: according to cache: $nameA $nameC is $dx,$dy"
+			add-from "$nameB" "$dx" "$dy" "$nameA"
+			add-from "$nameC" "$((dx*2))" "$((dy*2))" "$nameB"
+		fi
+
+		# if offset "B C" is known
+		cache=${offset_cache["$nameB $nameC"]}
+		if [[ -n $cache ]]; then
+			read -r dx dy <<< "$cache"
+			echo "3: according to cache: $nameb $nameC is $dx,$dy"
+			((dx /= 2))
+			((dy /= 2))
+			add-from "$nameB" "$dx" "$dy" "$nameA"
+			add-from "$nameA" "$dx" "$dy" "$nameC"
+		fi
+	done
+}
+
+copy-locations() {
+	local name1=$1
+	local name2=$2
+
+	local loc=${locations[$name1]}
+	[[ -n $loc ]] || loc=${locations[$name2]}
+	[[ -n $loc ]] || return
+
+	echo "copy-locations: $name1 == $name2"
+
+	add-location "$name1" $loc
+	add-location "$name2" $loc
+}
+
+copy-between() {
+	local name1=$1
+	local name2=$2
+
+	local key _name p1 p2
+	local keys=( "${!between[@]}" )
+
+	for key in "${keys[@]}"; do
+		read -r _name p1 p2 <<< "$key"
+
+		if [[ $_name == "$name1" || $_name == "$name2" ]]; then
+			add-between "$name1" "$p1" "$p2"
+			add-between "$name2" "$p1" "$p2"
+			add-between "$name1" "$p2" "$p1"
+			add-between "$name2" "$p2" "$p1"
+		fi
+	done
+}
+
+copy-from() {
+	local name1=$1
+	local name2=$2
+
+	local key _name dx dy _from
+	local keys=( "${!from[@]}" )
+
+	for key in "${keys[@]}"; do
+		read -r _name dx dy _from <<< "$key"
+
+		if [[ $_name == "$name1" ]]; then
+			add-from "$name2" "$dx" "$dy" "$_from"
+			add-from "$_from" "$((-dx))" "$((-dy))" "$name2"
+		elif [[ $_name == "$name2" ]]; then
+			add-from "$name1" "$dx" "$dy" "$_from"
+			add-from "$_from" "$((-dx))" "$((-dy))" "$name1"
+		fi
+	done
+}
+
+while true; do
+	prev=$(( ${#locations[@]} + ${#from[@]} + ${#between[@]} ))
+	echo "we know $prev facts of $total total nodes"
+
+	# try to learn new facts
+	calculate-froms
+	calculate-betweens
+	calculate-aliases
+
+	cur=$(( ${#locations[@]} + ${#from[@]} + ${#between[@]} ))
+
+	if ((cur == prev)); then
+		echo 'we did not learn anything new'
+		break
+	fi
+done
+
+vardump -v between
+vardump -v from
+vardump -v locations
+
+echo "X = ${locations[X]}"

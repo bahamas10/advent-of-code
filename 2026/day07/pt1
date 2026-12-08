@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+
+. ../../lib/vardump.bash
+
+is_at_re='^([A-Z]+) is at ([0-9]+),([0-9]+)$'
+is_from_re='^([A-Z]+) is ([+-][0-9]+),([+-][0-9]+) from ([A-Z]+)$'
+is_between_re='^([A-Z]+) is between ([A-Z]+) and ([A-Z]+)$'
+
+declare -A locations=()
+declare -A from=()
+declare -A between=()
+total=0
+while read -r line; do
+	((total++))
+	if [[ $line =~ $is_at_re ]]; then
+		name=${BASH_REMATCH[1]}
+		x=${BASH_REMATCH[2]}
+		y=${BASH_REMATCH[3]}
+		locations[$name]="$x $y"
+	elif [[ $line =~ $is_from_re ]]; then
+		name=${BASH_REMATCH[1]}
+		dx=${BASH_REMATCH[2]}
+		dy=${BASH_REMATCH[3]}
+		_from=${BASH_REMATCH[4]}
+
+		from[$name]="$dx $dy $_from"
+	elif [[ $line =~ $is_between_re ]]; then
+		name=${BASH_REMATCH[1]}
+		p1=${BASH_REMATCH[2]}
+		p2=${BASH_REMATCH[3]}
+
+		between[$name]="$p1 $p2"
+	else
+		echo "bad line: $line"
+		exit 1
+	fi
+done
+
+while true; do
+	echo "${#locations[@]} known locations of $total total"
+
+	updated=false
+
+	# try to calculate some froms
+	for name in "${!from[@]}"; do
+		read -r dx dy _from <<< "${from[$name]}"
+
+		# check if we have a known location for this
+		loc=${locations[$_from]}
+		[[ -n $loc ]] || continue
+
+		read -r x y <<< "$loc"
+		((x += dx))
+		((y += dy))
+
+		locations[$name]="$x $y"
+		unset 'from[$name]'
+
+		updated=true
+	done
+
+	# try to calculate some betweens
+	for name in "${!between[@]}"; do
+		read -r p1 p2 <<< "${between[$name]}"
+
+		loc1=${locations[$p1]}
+		loc2=${locations[$p2]}
+
+		[[ -n $loc1 && -n $loc2 ]] || continue
+
+		read -r x1 y1 <<< "$loc1"
+		read -r x2 y2 <<< "$loc2"
+
+		# 5,5   9,9
+		#    7,7
+		((dx = x1 - x2))
+		((dy = y1 - y2))
+		dx=${dx#-}
+		dy=${dy#-}
+
+		((dx /= 2))
+		((dy /= 2))
+
+		if ((x1 > x2)); then
+			((x = x1 - dx))
+		else
+			((x = x2 - dx))
+		fi
+		if ((y1 > y2)); then
+			((y = y1 - dy))
+		else
+			((y = y2 - dy))
+		fi
+
+		locations[$name]="$x $y"
+		unset 'between[$name]'
+
+		updated=true
+	done
+
+	$updated || break
+done
+
+vardump locations
+
+echo "everything should be accounted for now lol"
+echo "SHOVEL: ${locations[SHOVEL]}"
