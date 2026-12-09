@@ -35,8 +35,8 @@ declare sqrt_cache=()
 
 sum-of-whole-numbers() {
 	local n=$1
-
-	REPLY=$(( (n * (n+1)) / 2 ))
+	local i=$(( (n * (n+1)) / 2 ))
+	REPLY=$i
 }
 
 inverse-sum-of-whole-numbers() {
@@ -48,8 +48,16 @@ inverse-sum-of-whole-numbers() {
 	fi
 
 	local s=${ bc <<< "sqrt(1 + 8 * $i)"; }
-	#local s=${| sqrt "$((1 + 8 * i))"; }
-	REPLY=$(( (s - 1) / 2 ))
+	local n=$(( (s - 1) / 2))
+
+	# n could have a decimal point that was truncated - we need to round it
+	# up though lmao
+	local i2=${| sum-of-whole-numbers "$n"; }
+	if ((i2 < i)); then
+		((n++))
+	fi
+
+	REPLY=$n
 }
 
 get-char-at-pos() {
@@ -124,11 +132,10 @@ how-many-steps() {
 	REPLY=$i
 }
 
-#((start += 100000000000000))
+((start += 100000000000000))
 #((start += 100))
-#for ((i = start; i < start + len; i++)); do
-#	get-char-at-pos "$i"
-#done
-get-char-at-pos "$1"
+for ((i = start; i < start + len; i++)); do
+	get-char-at-pos "$i"
+done
 
 echo
