@@ -1,0 +1,162 @@
+#!/usr/bin/env bash
+
+print-grid() {
+	local x y c key
+	for ((y = 0; y < height; y++)); do
+		for ((x = 0; x < width; x++)); do
+			key="$x $y"
+			c=${grid[$key]}
+			printf '%c' "$c"
+		done
+		echo
+	done
+}
+
+y=0
+declare -A grid=()
+while read -r line; do
+	width=${#line}
+	for ((x = 0; x < width; x++)); do
+		c=${line:x:1}
+		key="$x $y"
+		grid[$key]=$c
+	done
+	((y++))
+done
+height=$y
+
+print-grid
+
+while true; do
+	echo "trying to update grid"
+	old=${grid[*]}
+	for ((y = 0; y < height; y++)); do
+		for ((x = 0; x < width; x++)); do
+			key="$x $y"
+			c=${grid[$key]}
+
+			# only process broken traces
+			[[ $c == '.' ]] || continue
+
+			# look around us in all 4 directions
+
+			# up
+			nx=$x
+			ny=$((y - 1))
+			north=${grid["$nx $ny"]}
+			north=${north:-#}
+
+			# down
+			nx=$x
+			ny=$((y + 1))
+			south=${grid["$nx $ny"]}
+			south=${south:-#}
+
+			# left
+			nx=$((x - 1))
+			ny=$y
+			west=${grid["$nx $ny"]}
+			west=${west:-#}
+
+			# right
+			nx=$((x + 1))
+			ny=$y
+			east=${grid["$nx $ny"]}
+			east=${east:-#}
+
+			n=$north s=$south e=$east w=$west
+			key="$x $y"
+
+			# figure out what around us accepts us
+			top_open=0 bottom_open=0 left_open=0 right_open=0
+			[[ '7|F' == *$n* ]] && top_open=1
+			[[ 'J|L' == *$s* ]] && bottom_open=1
+			[[ 'F-L' == *$w* ]] && left_open=1
+			[[ 'J-7' == *$e* ]] && right_open=1
+
+			# figure out what around us rejects us
+			top_closed=0 bottom_closed=0 left_closed=0 right_closed=0
+			[[ '#-LJ' == *$n* ]] && top_closed=1
+			[[ '#-F7' == *$s* ]] && bottom_closed=1
+			[[ '#|7J' == *$w* ]] && left_closed=1
+			[[ '#|LF' == *$e* ]] && right_closed=1
+
+			#echo "top=$top"
+			#echo "bottom=$bottom"
+			#echo "left=$left"
+			#echo "right=$right"
+
+			if ((top_open && bottom_open)); then
+				grid[$key]='|'
+			elif ((top_open && right_open)); then
+				grid[$key]='L'
+			elif ((top_open && left_open)); then
+				grid[$key]='J'
+			elif ((left_open && right_open)); then
+				grid[$key]='-'
+			elif ((bottom_open && right_open)); then
+				grid[$key]='F'
+			elif ((bottom_open && left_open)); then
+				grid[$key]='7'
+
+			elif ((top_closed && bottom_closed)); then
+				grid[$key]='-'
+			elif ((top_closed && right_closed)); then
+				grid[$key]='7'
+			elif ((top_closed && left_closed)); then
+				grid[$key]='F'
+			elif ((left_closed && right_closed)); then
+				grid[$key]='|'
+			elif ((bottom_closed && right_closed)); then
+				grid[$key]='J'
+			elif ((bottom_closed && left_closed)); then
+				grid[$key]='L'
+			else
+				:
+			fi
+		done
+	done
+	new=${grid[*]}
+	if [[ $new == $old ]]; then
+		echo "no more updates to be made"
+		break
+	fi
+done
+
+print-grid
+
+# now the grid is done (partially), calculate the cost
+# costs
+# | takes 2 microseconds to print.
+# - takes 3 microseconds to print.
+# F takes 5 microseconds to print.
+# 7 takes 7 microseconds to print.
+# L takes 11 microseconds to print.
+# J takes 13 microseconds to print.
+
+# calculate price
+usecs=0
+for ((y = 0; y < height; y++)); do
+	for ((x = 0; x < width; x++)); do
+		key="$x $y"
+		c=${grid[$key]}
+
+		position_factor=$((1 + (y) + (x * 1000)))
+		base_price=0
+		case "$c" in
+			'|') base_price=2;;
+			'-') base_price=3;;
+			'F') base_price=5;;
+			'7') base_price=7;;
+			'L') base_price=11;;
+			'J') base_price=13;;
+			*) continue;;
+		esac
+
+		price=$((base_price * position_factor))
+
+		((usecs += price))
+	done
+done
+
+echo "will take $usecs usecs to print"

@@ -1,0 +1,498 @@
+#!/usr/bin/env bash
+
+print-grid() {
+	local x y c key
+	for ((y = 0; y < height; y++)); do
+		for ((x = 0; x < width; x++)); do
+			key="$x $y"
+			c=${grid[$key]}
+			printf '%c' "$c"
+		done
+		echo
+	done
+}
+
+y=0
+declare -A grid=()
+while read -r line; do
+	width=${#line}
+	for ((x = 0; x < width; x++)); do
+		c=${line:x:1}
+		key="$x $y"
+		grid[$key]=$c
+	done
+	((y++))
+done
+height=$y
+
+print-grid
+
+while true; do
+	echo "trying to update grid"
+	old=${grid[*]}
+	for ((y = 0; y < height; y++)); do
+		for ((x = 0; x < width; x++)); do
+			key="$x $y"
+			c=${grid[$key]}
+
+			# only process broken traces
+			[[ $c == '.' ]] || continue
+
+			# look around us in all 4 directions
+
+			# up
+			nx=$x
+			ny=$((y - 1))
+			north=${grid["$nx $ny"]}
+			north=${north:-#}
+
+			# down
+			nx=$x
+			ny=$((y + 1))
+			south=${grid["$nx $ny"]}
+			south=${south:-#}
+
+			# left
+			nx=$((x - 1))
+			ny=$y
+			west=${grid["$nx $ny"]}
+			west=${west:-#}
+
+			# right
+			nx=$((x + 1))
+			ny=$y
+			east=${grid["$nx $ny"]}
+			east=${east:-#}
+
+			n=$north s=$south e=$east w=$west
+			key="$x $y"
+
+			# figure out what around us accepts us
+			top_open=0 bottom_open=0 left_open=0 right_open=0
+			[[ '7|F' == *$n* ]] && top_open=1
+			[[ 'J|L' == *$s* ]] && bottom_open=1
+			[[ 'F-L' == *$w* ]] && left_open=1
+			[[ 'J-7' == *$e* ]] && right_open=1
+
+			# figure out what around us rejects us
+			top_closed=0 bottom_closed=0 left_closed=0 right_closed=0
+			[[ '#-LJ' == *$n* ]] && top_closed=1
+			[[ '#-F7' == *$s* ]] && bottom_closed=1
+			[[ '#|7J' == *$w* ]] && left_closed=1
+			[[ '#|LF' == *$e* ]] && right_closed=1
+
+			#echo "top=$top"
+			#echo "bottom=$bottom"
+			#echo "left=$left"
+			#echo "right=$right"
+
+			if ((top_open && bottom_open)); then
+				grid[$key]='|'
+			elif ((top_open && right_open)); then
+				grid[$key]='L'
+			elif ((top_open && left_open)); then
+				grid[$key]='J'
+			elif ((left_open && right_open)); then
+				grid[$key]='-'
+			elif ((bottom_open && right_open)); then
+				grid[$key]='F'
+			elif ((bottom_open && left_open)); then
+				grid[$key]='7'
+
+			elif ((top_closed && bottom_closed)); then
+				grid[$key]='-'
+			elif ((top_closed && right_closed)); then
+				grid[$key]='7'
+			elif ((top_closed && left_closed)); then
+				grid[$key]='F'
+			elif ((left_closed && right_closed)); then
+				grid[$key]='|'
+			elif ((bottom_closed && right_closed)); then
+				grid[$key]='J'
+			elif ((bottom_closed && left_closed)); then
+				grid[$key]='L'
+			else
+				:
+			fi
+		done
+	done
+	new=${grid[*]}
+	if [[ $new == $old ]]; then
+		echo "no more updates to be made"
+		break
+	fi
+done
+
+print-grid
+
+#sleep 5
+
+
+is-grid-full() {
+	local x y c key
+	local total=0
+	for ((y = 0; y < height; y++)); do
+		for ((x = 0; x < width; x++)); do
+			key="$x $y"
+			c=${grid[$key]}
+			[[ $c == '.' ]] && return 1
+			[[ $c == '#' ]] || ((total++))
+		done
+	done
+
+	REPLY=$total
+	return 0
+}
+
+# ensure grid is
+# 1. full
+# 2. contains a single closed circuit that visits every square
+validate-grid() {
+	# 1. check if grid is full
+	local size
+	if ! size=${| is-grid-full; }; then
+		echo "grid is not full"
+		return 1
+	fi
+	echo "1. grid is full"
+
+	# 2. ensure it consists of one long path
+	local -A seen=()
+	local x=0
+	local y=0
+
+	seen["$x $y"]=1
+
+	# always go down
+	local dir='down'
+	((y++))
+
+	while true; do
+		echo "checking $x,$y after moving $dir"
+		if (( ${#seen[@]} == size )); then
+			break
+		fi
+
+		local key="$x $y"
+		if [[ -n ${seen[$key]} ]]; then
+			echo "loop detected"
+			return 1
+		fi
+
+		local c=${grid[$key]}
+		if [[ $c == '' || $c == '#' ]]; then
+			echo "invalid: hit obstruction or end of map"
+			return 1
+		fi
+
+		if [[ $dir == 'down' ]]; then
+			if [[ '|LJ' != *$c* ]]; then
+				echo "piece at $x,$y isn't right for dir $down"
+				return 1
+			fi
+		elif [[ $dir == 'up' ]]; then
+			if [[ '|F7' != *$c* ]]; then
+				echo "piece at $x,$y isn't right for dir $down"
+				return 1
+			fi
+		elif [[ $dir == 'left' ]]; then
+			if [[ '-FL' != *$c* ]]; then
+				echo "piece at $x,$y isn't right for dir $down"
+				return 1
+			fi
+		elif [[ $dir == 'right' ]]; then
+			if [[ '-7J' != *$c* ]]; then
+				echo "piece at $x,$y isn't right for dir $down"
+				return 1
+			fi
+		fi
+
+		# this was a legal move
+		seen["$key"]=1
+
+		# move in the direction dictated by the piece
+		if [[ $c == '|' && $dir == 'up' ]]; then
+			dir='up'
+		elif [[ $c == '|' && $dir == 'down' ]]; then
+			dir='down'
+		elif [[ $c == '-' && $dir == 'left' ]]; then
+			dir='left'
+		elif [[ $c == '-' && $dir == 'right' ]]; then
+			dir='right'
+		elif [[ $c == 'F' && $dir == 'left' ]]; then
+			dir='down'
+		elif [[ $c == 'F' && $dir == 'up' ]]; then
+			dir='right'
+		elif [[ $c == '7' && $dir == 'right' ]]; then
+			dir='down'
+		elif [[ $c == '7' && $dir == 'up' ]]; then
+			dir='left'
+		elif [[ $c == 'L' && $dir == 'down' ]]; then
+			dir='right'
+		elif [[ $c == 'L' && $dir == 'left' ]]; then
+			dir='up'
+		elif [[ $c == 'J' && $dir == 'right' ]]; then
+			dir='up'
+		elif [[ $c == 'J' && $dir == 'down' ]]; then
+			dir='left'
+		else
+			echo "unknown combo of direction and char"
+			return 1
+		fi
+
+		case "$dir" in
+			up) ((y--));;
+			down) ((y++));;
+			left) ((x--));;
+			right) ((x++));;
+		esac
+	done
+
+	return 0
+}
+
+solve() {
+	local -A seen=()
+	seen["0 0"]=1
+
+	do-solve 0 1 down 0
+}
+
+do-solve() {
+	local x=$1
+	local y=$2
+	local dir=$3
+	local level=$4
+
+	echo "($level): do-solve: $*"
+
+	#print-grid
+	#sleep .3
+
+	local key="$x $y"
+	if [[ -n ${seen[$key]} ]]; then
+		if validate-grid; then
+			echo "($level) OMG ITS VALID"
+			print-grid > valid.txt
+			return 0
+		fi
+		echo "($level) loop detected"
+		return 1
+	fi
+
+	local c=${grid[$key]}
+	if [[ $c == '' || $c == '#' ]]; then
+		echo "($level) invalid: hit obstruction or end of map"
+		return 1
+	fi
+
+	# check around you
+	local nx ny north south east west n s e w
+	# look around us in all 4 directions
+
+	# up
+	nx=$x
+	ny=$((y - 1))
+	north=${grid["$nx $ny"]}
+	north=${north:-#}
+
+	# down
+	nx=$x
+	ny=$((y + 1))
+	south=${grid["$nx $ny"]}
+	south=${south:-#}
+
+	# left
+	nx=$((x - 1))
+	ny=$y
+	west=${grid["$nx $ny"]}
+	west=${west:-#}
+
+	# right
+	nx=$((x + 1))
+	ny=$y
+	east=${grid["$nx $ny"]}
+	east=${east:-#}
+
+	n=$north s=$south e=$east w=$west
+	key="$x $y"
+
+	# figure out what around us accepts us
+	local top_open bottom_open left_open right_open
+	top_open=0 bottom_open=0 left_open=0 right_open=0
+	[[ '7|F' == *$n* ]] && top_open=1
+	[[ 'J|L' == *$s* ]] && bottom_open=1
+	[[ 'F-L' == *$w* ]] && left_open=1
+	[[ 'J-7' == *$e* ]] && right_open=1
+
+	if [[ $c == '|' ]] && ((left_open || right_open)); then
+		return 1
+	elif [[ $c == '-' ]] && ((top_open || bottom_open)); then
+		return 1
+	elif [[ $c == '7' ]] && ((top_open || right_open)); then
+		return 1
+	elif [[ $c == 'J' ]] && ((bottom_open || right_open)); then
+		return 1
+	elif [[ $c == 'F' ]] && ((top_open || left_open)); then
+		return 1
+	elif [[ $c == 'L' ]] && ((bottom_open || left_open)); then
+		return 1
+	fi
+
+	if [[ $c == '.' ]]; then
+		echo "$level: hit ., time to guess lol"
+		# here's where we have to try everything
+		((level++))
+		d() (
+			grid["$key"]=$1
+			do-solve "$x" "$y" "$dir" "$level"
+		)
+		if [[ $dir == 'up' ]]; then
+			d '|' && return 0
+			d '7' && return 0
+			d 'F' && return 0
+		elif [[ $dir == 'down' ]]; then
+			d '|' && return 0
+			d 'J' && return 0
+			d 'L' && return 0
+		elif [[ $dir == 'left' ]]; then
+			d '-' && return 0
+			d 'F' && return 0
+			d 'L' && return 0
+		elif [[ $dir == 'right' ]]; then
+			d '-' && return 0
+			d 'J' && return 0
+			d '7' && return 0
+		fi
+		return 1
+	fi
+
+	# we don't have to guess, just figure out where to go next
+	if [[ $dir == 'down' ]]; then
+		if [[ '|LJ' != *$c* ]]; then
+			echo "($level) piece at $x,$y isn't right for dir $down"
+			return 1
+		fi
+	elif [[ $dir == 'up' ]]; then
+		if [[ '|F7' != *$c* ]]; then
+			echo "($level) piece at $x,$y isn't right for dir $down"
+			return 1
+		fi
+	elif [[ $dir == 'left' ]]; then
+		if [[ '-FL' != *$c* ]]; then
+			echo "($level) piece at $x,$y isn't right for dir $down"
+			return 1
+		fi
+	elif [[ $dir == 'right' ]]; then
+		if [[ '-7J' != *$c* ]]; then
+			echo "($level) piece at $x,$y isn't right for dir $down"
+			return 1
+		fi
+	fi
+
+	# this was a legal move
+	seen["$key"]=1
+
+	# move in the direction dictated by the piece
+	if [[ $c == '|' && $dir == 'up' ]]; then
+		dir='up'
+	elif [[ $c == '|' && $dir == 'down' ]]; then
+		dir='down'
+	elif [[ $c == '-' && $dir == 'left' ]]; then
+		dir='left'
+	elif [[ $c == '-' && $dir == 'right' ]]; then
+		dir='right'
+	elif [[ $c == 'F' && $dir == 'left' ]]; then
+		dir='down'
+	elif [[ $c == 'F' && $dir == 'up' ]]; then
+		dir='right'
+	elif [[ $c == '7' && $dir == 'right' ]]; then
+		dir='down'
+	elif [[ $c == '7' && $dir == 'up' ]]; then
+		dir='left'
+	elif [[ $c == 'L' && $dir == 'down' ]]; then
+		dir='right'
+	elif [[ $c == 'L' && $dir == 'left' ]]; then
+		dir='up'
+	elif [[ $c == 'J' && $dir == 'right' ]]; then
+		dir='up'
+	elif [[ $c == 'J' && $dir == 'down' ]]; then
+		dir='left'
+	else
+		echo "($level) unknown combo of direction and char"
+		return 1
+	fi
+
+	case "$dir" in
+		up) ((y--));;
+		down) ((y++));;
+		left) ((x--));;
+		right) ((x++));;
+	esac
+
+	do-solve "$x" "$y" "$dir" "$level"
+}
+
+
+if ! solve; then
+	echo uh oh, cant solve
+	exit 1
+fi
+
+# read back in the grid LMAO
+y=0
+declare -A grid=()
+while read -r line; do
+	width=${#line}
+	for ((x = 0; x < width; x++)); do
+		c=${line:x:1}
+		key="$x $y"
+		grid[$key]=$c
+	done
+	((y++))
+done < valid.txt
+height=$y
+
+if validate-grid; then
+	echo grid is valid
+else
+	echo uh oh grid is bad
+	exit
+fi
+
+
+# now the grid is done (partially), calculate the cost
+# costs
+# | takes 2 microseconds to print.
+# - takes 3 microseconds to print.
+# F takes 5 microseconds to print.
+# 7 takes 7 microseconds to print.
+# L takes 11 microseconds to print.
+# J takes 13 microseconds to print.
+
+# calculate price
+usecs=0
+for ((y = 0; y < height; y++)); do
+	for ((x = 0; x < width; x++)); do
+		key="$x $y"
+		c=${grid[$key]}
+
+		position_factor=$((1 + (y) + (x * 1000)))
+		base_price=0
+		case "$c" in
+			'|') base_price=2;;
+			'-') base_price=3;;
+			'F') base_price=5;;
+			'7') base_price=7;;
+			'L') base_price=11;;
+			'J') base_price=13;;
+			*) continue;;
+		esac
+
+		price=$((base_price * position_factor))
+
+		((usecs += price))
+	done
+done
+
+echo "will take $usecs usecs to print"
