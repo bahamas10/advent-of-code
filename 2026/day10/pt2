@@ -1,0 +1,197 @@
+#!/usr/bin/env bash
+
+declare -A grid=()
+width=0
+height=0
+robots=()
+declare -A robot_loc=()
+
+declare -A OPPOSITE=(
+	[up]='down'
+	[down]='up'
+	[right]='left'
+	[left]='right'
+)
+
+print-grid() {
+	local x y c key
+	for ((y = 0; y < height; y++)); do
+		for ((x = 0; x < width; x++)); do
+			key="$x $y"
+			c=${grid[$key]}
+			case "$c" in
+				'.') c=' ';;
+			esac
+			if [[ -n ${robot_loc[$key]} ]]; then
+				c='@'
+			fi
+			printf '%c' "$c"
+		done
+		echo
+	done
+}
+
+read-puzzle() {
+	grid=()
+	width=0
+	height=0
+	robots=()
+	robot_loc=()
+
+	local x=0
+	local y=0
+	local line
+
+	local c key
+	while read -r line || [[ -n $line ]]; do
+		if [[ -z $line ]]; then
+			break
+		fi
+
+		width=${#line}
+		for ((x = 0; x < width; x++)); do
+			c=${line:x:1}
+			key="$x $y"
+
+			if [[ $c == '@' ]]; then
+				c='.'
+				#c=${#robots[@]}
+				robot_loc[$key]=1
+				robots+=("$key")
+			fi
+
+			grid[$key]=$c
+		done
+
+		((y++))
+		height=$y
+	done
+
+	((width > 0 && height > 0))
+}
+
+move-robot() {
+	local robot=$1
+	local x=$2
+	local y=$3
+	local dir=$4
+
+	local ox=$x
+	local oy=$y
+
+	case "$dir" in
+		up) ((y--));;
+		down) ((y++));;
+		left) ((x--));;
+		right) ((x++));;
+	esac
+
+	local key c
+	key="$x $y"
+	c=${grid[$key]}
+	#((total++))
+
+	if [[ -z $c || $c == '#' ]]; then
+		return 1
+	elif [[ $c == 'S' || $c == '.' ]]; then
+		REPLY="$x $y"
+		return 0
+	else
+		echo "we didnt plan for c=${c@Q}"
+		exit 1
+	fi
+}
+
+solve-robots() {
+	# maze solver, BFS
+	local s=${robots[*]}
+	local -a steps=(
+		"U up 0 $s"
+		"D down 0 $s"
+		"R right 0 $s"
+		"L left 0 $s"
+	)
+
+	local step dir key c total s
+	local dir total s coords use_x coord
+	local x y i moved inst
+	while [[ -n ${steps[0]} ]]; do
+		step=${steps[0]}
+		unset 'steps[0]'
+		steps=( "${steps[@]}" )
+
+		# try to do that step
+		read -r inst dir total s <<< "$step"
+		read -ra coords <<< "$s"
+
+		echo "$inst"
+
+		# try to move
+		moved=false
+		local -a newcoords=()
+		for ((i = 0; i < ${#coords[@]}; i += 2)); do
+			x=${coords[i]}
+			y=${coords[i+1]}
+
+			if r=${| move-robot "$robot" "$x" "$y" "$dir"; }; then
+				moved=true
+				read -r x y <<< "$r"
+			fi
+			newcoords+=("$x" "$y")
+		done
+
+		if ! $moved; then
+			continue
+		fi
+
+		# check if we won
+		((total++))
+		local won=0
+		for ((i = 0; i < ${#newcoords[@]}; i += 2)); do
+			x=${newcoords[i]}
+			y=${newcoords[i+1]}
+			if [[ ${grid["$x $y"]} == 'S' ]]; then
+				((won++))
+			fi
+		done
+
+		if ((won == ${#robots[@]} )); then
+			echo "omg we won"
+			echo "$inst"
+			REPLY=$total
+			return 0
+		fi
+
+		# we can move here - try the 3 possible moves
+		declare -A moves=(
+			[up]='U'
+			[down]='D'
+			[left]='L'
+			[right]='R'
+		)
+		local move i
+		for move in "${!moves[@]}"; do
+			i=${moves[$move]}
+			steps+=("$inst$i $move $total ${newcoords[*]}")
+		done
+	done
+}
+
+solve-grid() {
+	local total=0
+	local n
+	n=${| solve-robots; }
+	echo "robots solved: $n"
+	((total += n))
+	REPLY=$total
+}
+
+total=1
+while read-puzzle; do
+	print-grid
+	n=${| solve-grid; } || exit 1
+	echo "grid solved: $n"
+	((total *= n))
+done
+
+echo "took $total instructions"
