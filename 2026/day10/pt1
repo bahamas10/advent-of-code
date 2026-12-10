@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+
+declare -A grid=()
+width=0
+height=0
+robots=()
+
+declare -A OPPOSITE=(
+	[up]='down'
+	[down]='up'
+	[right]='left'
+	[left]='right'
+)
+
+print-grid() {
+	local x y c key
+	for ((y = 0; y < height; y++)); do
+		for ((x = 0; x < width; x++)); do
+			key="$x $y"
+			c=${grid[$key]}
+			case "$c" in
+				'.') c=' ';;
+			esac
+			printf '%c' "$c"
+		done
+		echo
+	done
+}
+
+read-puzzle() {
+	grid=()
+	width=0
+	height=0
+	robots=()
+
+	local x=0
+	local y=0
+	local line
+
+	local c key
+	while read -r line || [[ -n $line ]]; do
+		if [[ -z $line ]]; then
+			break
+		fi
+
+		width=${#line}
+		for ((x = 0; x < width; x++)); do
+			c=${line:x:1}
+			key="$x $y"
+
+			if [[ $c == '@' ]]; then
+				c=${#robots[@]}
+				robots+=("$key")
+			fi
+
+			grid[$key]=$c
+		done
+
+		((y++))
+		height=$y
+	done
+
+	((width > 0 && height > 0))
+}
+
+solve-robot() {
+	local robot=$1
+	local x y
+	read -r x y <<< "${robots[$robot]}"
+
+	echo "solve-robot: $robot $x,$y"
+
+	# maze solver, BFS
+	local -a steps=(
+		"$x $y up 0"
+		"$x $y down 0"
+		"$x $y right 0"
+		"$x $y left 0"
+	)
+
+	local step dir key c total
+	while [[ -n ${steps[0]} ]]; do
+		step=${steps[0]}
+		unset 'steps[0]'
+		steps=( "${steps[@]}" )
+
+		# try to do that step
+		read -r x y dir total <<< "$step"
+		#echo "$total: trying to move robot $robot $dir from $x,$y"
+
+		case "$dir" in
+			up) ((y--));;
+			down) ((y++));;
+			left) ((x--));;
+			right) ((x++));;
+		esac
+
+		key="$x $y"
+		c=${grid[$key]}
+		((total++))
+
+		if [[ -z $c || $c == '#' ]]; then
+			# we can't go here lol
+			continue
+		elif [[ $c == 'S' ]]; then
+			REPLY=$total
+			return 0
+		elif [[ $c == '.' ]]; then
+			# we can move here - try the 3 possible moves
+			declare -A moves=(
+				[up]=1
+				[down]=1
+				[left]=1
+				[right]=1
+			)
+			local op=${OPPOSITE[$dir]}
+			unset 'moves[$op]'
+			local move
+			for move in "${!moves[@]}"; do
+				steps+=("$x $y $move $total")
+			done
+		else
+			echo "we didnt plan for c=$c"
+			exit 1
+		fi
+	done
+}
+
+solve-grid() {
+	local total=0
+	local n
+	for robot in "${!robots[@]}"; do
+		n=${| solve-robot "$robot"; } || exit 1
+		echo "robot $robot solved: $n"
+		((total += n))
+	done
+	REPLY=$total
+}
+
+total=1
+while read-puzzle; do
+	#print-grid
+	n=${| solve-grid; } || exit 1
+	echo "grid solved: $n"
+	((total *= n))
+done
+
+echo "took $total instructions"

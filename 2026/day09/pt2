@@ -273,12 +273,12 @@ do-solve() {
 
 	echo "($level): do-solve: $*"
 
-	#print-grid
 	#sleep .3
 
 	local -a visited=()
 
 	while true; do
+		print-grid
 		local key="$x $y"
 		if [[ $key == "0 0" ]]; then
 			if validate-grid; then
