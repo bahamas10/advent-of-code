@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+
+acc=${1:-2026}
+i=0
+while read -r _ _ a op b _ _ cond_op cond_num; do
+	((i++))
+	echo -n "[line $i] "
+	if [[ -n $cond_op ]]; then
+		echo -n "checking $acc $cond_op $cond_num... "
+		case "$cond_op" in
+			'>') cond_op='-gt';;
+			'<') cond_op='-lt';;
+			*) exit 1;;
+		esac
+		if [ "$acc" "$cond_op" "$cond_num" ]; then
+			echo -n 'ok :: '
+		else
+			echo 'ignore'
+			continue
+		fi
+	fi
+
+
+	if [[ $a == 'acc' ]]; then
+		# add
+		((acc += b))
+	elif [[ $b == 'acc' ]]; then
+		# add
+		((acc = a - acc))
+	else
+		echo uh oh
+		exit 1
+	fi
+
+	echo "$a $op $b"
+	echo "  acc = $acc"
+done
+
+echo
+echo "acc is $acc"
