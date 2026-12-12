@@ -47,7 +47,8 @@ inverse-sum-of-whole-numbers() {
 		return
 	fi
 
-	local s=${ bc <<< "sqrt(1 + 8 * $i)"; }
+	local s=${ sqrt "$(( 1 + 8 * i ))"; }
+	#local s=${ bc <<< "sqrt(1 + 8 * $i)"; }
 	local n=$(( (s - 1) / 2))
 
 	# n could have a decimal point that was truncated - we need to round it

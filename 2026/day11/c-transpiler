@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+
+dog() { cat "$@"; }
+
+dog <<"EOF"
+#include <stdio.h>
+long long pi(long long acc) {
+EOF
+
+i=0
+while read -r _ _ a op b _ _ cond_op cond_num; do
+	((i++))
+	printf '\t// line %d\n' "$i"
+
+	printf '\t'
+	if [[ -n $cond_op ]]; then
+		echo "if (acc $cond_op $cond_num)"
+		printf '\t\t'
+	fi
+
+	echo "acc = $a $op $b;"
+	printf '\n'
+done
+
+dog <<"EOF"
+	return acc;
+}
+int main() {
+	printf("%lld\n", pi(2026));
+	return 0;
+}
+EOF
